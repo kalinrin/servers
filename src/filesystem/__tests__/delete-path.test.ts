@@ -198,7 +198,9 @@ describe("delete_path", () => {
       const result = await call(client, "delete_path", { path: target });
 
       expect(result.isError).toBe(true);
-      expect(textOf(result)).toContain("symlink target outside allowed");
+      expect(textOf(result)).toContain(
+        "Access denied - path outside allowed directories",
+      );
       expect(await fs.readFile(target, "utf8")).toBe("must stay in place");
       expect(await fs.readdir(outside)).toEqual([]);
     } finally {
