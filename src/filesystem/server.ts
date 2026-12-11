@@ -32,6 +32,7 @@ import {
   tailFile,
   headFile,
   listValidatedDirectory,
+  validateListedEntry,
   createEntryBudget,
 } from "./lib.js";
 import { registerFileResources } from "./file-resources.js";
@@ -612,7 +613,7 @@ export function createServer(
         "write",
         readOnlyDirectories,
       );
-      await writeFileContent(validPath, args.content);
+      await writeFileContent(validPath, args.content, readOnlyDirectories);
       const text = `Successfully wrote to ${args.path}`;
       return {
         content: [{ type: "text" as const, text }],
@@ -646,7 +647,7 @@ export function createServer(
         "write",
         readOnlyDirectories,
       );
-      await appendFileContent(validPath, args.content);
+      await appendFileContent(validPath, args.content, readOnlyDirectories);
       const text = `Successfully appended to ${args.path}`;
       return {
         content: [{ type: "text" as const, text }],
@@ -686,7 +687,12 @@ export function createServer(
         "write",
         readOnlyDirectories,
       );
-      const result = await applyFileEdits(validPath, args.edits, args.dryRun);
+      const result = await applyFileEdits(
+        validPath,
+        args.edits,
+        args.dryRun,
+        readOnlyDirectories,
+      );
       return {
         content: [{ type: "text" as const, text: result }],
         structuredContent: { content: result },
@@ -719,7 +725,7 @@ export function createServer(
         "write",
         readOnlyDirectories,
       );
-      await createDirectory(validPath);
+      await createDirectory(validPath, readOnlyDirectories);
       const text = `Successfully created directory ${args.path}`;
       return {
         content: [{ type: "text" as const, text }],
@@ -929,16 +935,16 @@ export function createServer(
       };
       const detailedEntries = await Promise.all(
         entries.map(async (entry): Promise<SizedEntry> => {
-          const entryPath = path.join(validPath, entry.name);
           try {
             // Validate each entry, so a symlink whose target is outside the
             // allowed directories is listed with no size rather than the
             // target's; the size is then read from the resolved entry,
-            // anchored to its directory (lib.ts).
-            const validEntryPath = await validatePath(
-              entryPath,
+            // anchored to its directory (lib.ts). An entry that is not a
+            // link is validated from the listing itself (#5825).
+            const validEntryPath = await validateListedEntry(
+              validPath,
+              entry,
               allowedDirectories,
-              "read",
             );
             const stats = await getFileStats(validEntryPath);
             return {
@@ -1134,7 +1140,7 @@ export function createServer(
         "move",
         readOnlyDirectories,
       );
-      await moveFile(validSourcePath, validDestPath);
+      await moveFile(validSourcePath, validDestPath, readOnlyDirectories);
       const text = `Successfully moved ${args.source} to ${args.destination}`;
       const contentBlock = { type: "text" as const, text };
       return {
@@ -1174,7 +1180,7 @@ export function createServer(
         "write",
         readOnlyDirectories,
       );
-      await copyFile(validSourcePath, validDestPath);
+      await copyFile(validSourcePath, validDestPath, readOnlyDirectories);
       const text = `Successfully copied ${args.source} to ${args.destination}`;
       return {
         content: [{ type: "text" as const, text }],
