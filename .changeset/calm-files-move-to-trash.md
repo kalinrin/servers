@@ -2,4 +2,4 @@
 "@modelcontextprotocol/server-filesystem": minor
 ---
 
-Make `delete_path` move entries to a workspace-local `.mcp-trash` by default, preserving their relative paths and avoiding overwrites. Add `permanent: true` as the explicit opt-in to permanent deletion.
+Replace the fork's `delete_path` with `trash_path` for recoverable moves to `.mcp-trash`. Keep relative paths and avoid overwrites. Omit the former `permanent` option; only `delete_file` and `delete_directory` handle permanent deletion, for individual files and empty directories respectively.

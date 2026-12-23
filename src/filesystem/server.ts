@@ -11,7 +11,6 @@ import type {
   Root,
   ServerContext,
 } from "@modelcontextprotocol/server";
-import fs from "fs/promises";
 import path from "path";
 import { pathToFileURL } from "url";
 import { z } from "zod";
@@ -29,7 +28,6 @@ import {
   appendFileContent,
   createDirectory,
   moveFile,
-  moveToTrash,
   copyFile,
   findDeletable,
   deleteEntry,
@@ -43,7 +41,7 @@ import {
   createEntryBudget,
 } from "./lib.js";
 import { registerFileResources } from "./file-resources.js";
-import { isPathWithinAllowedDirectories } from "./path-validation.js";
+import { trashPath } from "./trash-path.js";
 import {
   canAskUser,
   confirmDelete,
@@ -225,23 +223,15 @@ const CreateDirectoryArgsSchema = z.object({
   ),
 });
 
-const DeletePathArgsSchema = z.object({
-  path: pathArg("The file or directory to move to trash or delete"),
-  recursive: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe(
-      "Must be true to move or permanently delete a non-empty directory and all of its contents",
-    ),
-  permanent: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe(
-      "Permanently delete instead of moving to .mcp-trash in the containing allowed directory",
-    ),
-});
+const TrashPathArgsSchema = z
+  .strictObject({
+    path: pathArg("The file or directory to move to workspace trash"),
+    recursive: z
+      .boolean()
+      .default(false)
+      .describe("Required to move a non-empty directory and all its contents"),
+  })
+  .meta({ $schema: JSON_SCHEMA_DIALECT });
 
 const ListDirectoryArgsSchema = z.object({
   path: pathArg("The directory to list"),
@@ -823,18 +813,15 @@ export function createServer(
   );
 
   server.registerTool(
-    "delete_path",
+    "trash_path",
     {
-      title: "Delete File or Directory",
+      title: "Move File or Directory to Trash",
       description:
-        "Move a regular file or directory to .mcp-trash in its containing allowed directory. " +
-        "The path relative to that directory is preserved, and existing trash entries are never overwritten. " +
-        "Set permanent to true to delete permanently instead. " +
-        "By default, only files and empty directories are accepted. " +
-        "Set recursive to true for a non-empty directory and all its contents. " +
-        "Allowed root directories themselves cannot be deleted. " +
-        "Only works within allowed directories.",
-      inputSchema: jsonSchema2020(DeletePathArgsSchema.shape),
+        "Prefer this for ordinary deletion requests unless the user explicitly asks for permanent deletion. " +
+        "Move a file or directory to .mcp-trash in its containing allowed directory, preserving its relative path. " +
+        "Set recursive to true for a non-empty directory. Never permanently deletes or overwrites trash entries. " +
+        "Restore with move_file using the returned destination. Refuses allowed roots and symbolic links.",
+      inputSchema: TrashPathArgsSchema,
       outputSchema: jsonSchema2020({ content: z.string() }),
       annotations: {
         readOnlyHint: false,
@@ -843,104 +830,13 @@ export function createServer(
         openWorldHint: false,
       },
     },
-    async (args: z.infer<typeof DeletePathArgsSchema>) => {
-      const validPath = await validatePath(
-        args.path,
+    async (args: z.infer<typeof TrashPathArgsSchema>) => {
+      const destination = await trashPath(
+        args,
         allowedDirectories,
-        "move",
         readOnlyDirectories,
       );
-
-      // Do not let one call remove an entire allowed root. Callers can still
-      // delete its children, or remove a child directory recursively.
-      const normalizedTarget = path.resolve(validPath);
-      const isAllowedRoot = allowedDirectories.some(
-        (directory) => path.resolve(directory) === normalizedTarget,
-      );
-      if (isAllowedRoot) {
-        throw new Error(
-          `Refusing to delete an allowed root directory: ${validPath}`,
-        );
-      }
-
-      const stats = await fs.lstat(validPath);
-      if (!stats.isDirectory() && !stats.isFile()) {
-        throw new Error(
-          `Refusing to delete: not a regular file or directory: ${validPath}`,
-        );
-      }
-      if (stats.isDirectory() && !args.recursive) {
-        // Keep recursive opt-in for trash moves too: moving a non-empty
-        // directory moves everything below it, just as recursive deletion
-        // would remove everything below it.
-        if ((await listValidatedDirectory(validPath, false)).length > 0) {
-          throw new Error(
-            `Directory is not empty: ${validPath}. Set recursive to true to move or permanently delete it and all of its contents`,
-          );
-        }
-      }
-
-      if (args.permanent) {
-        if (stats.isDirectory()) {
-          if (args.recursive) {
-            await fs.rm(validPath, { recursive: true, force: false });
-          } else {
-            await fs.rmdir(validPath);
-          }
-        } else {
-          await fs.unlink(validPath);
-        }
-        const text = `Successfully permanently deleted ${args.path}`;
-        return {
-          content: [{ type: "text" as const, text }],
-          structuredContent: { content: text },
-        };
-      }
-
-      // The containing allowed directory is the workspace. With nested
-      // allowed directories, the longest match is the most specific one.
-      const workspace = [...allowedDirectories]
-        .sort(
-          (left, right) =>
-            path.resolve(right).length - path.resolve(left).length,
-        )
-        .find((directory) =>
-          isPathWithinAllowedDirectories(validPath, [directory]),
-        );
-      /* v8 ignore next -- validatePath has already established containment */
-      if (!workspace) {
-        throw new Error(
-          `Could not determine the workspace containing: ${validPath}`,
-        );
-      }
-
-      const trashRoot = path.join(workspace, ".mcp-trash");
-      if (isPathWithinAllowedDirectories(validPath, [trashRoot])) {
-        throw new Error(
-          `Refusing to move the trash directory or its contents into trash: ${validPath}. Set permanent to true to delete permanently`,
-        );
-      }
-
-      const destination = path.join(
-        trashRoot,
-        path.relative(workspace, validPath),
-      );
-      // Validate the parent, not the leaf: an existing leaf may be a symlink,
-      // and resolving it would send a collision-suffixed entry outside trash.
-      // moveToTrash uses lstat on the leaf and never follows or overwrites it.
-      const validTrashDirectory = await validatePath(
-        path.dirname(destination),
-        allowedDirectories,
-        "move",
-        readOnlyDirectories,
-      );
-      await createDirectory(validTrashDirectory);
-      const validDestination = path.join(
-        validTrashDirectory,
-        path.basename(destination),
-      );
-      const trashPath = await moveToTrash(validPath, validDestination);
-      const text = `Successfully moved ${args.path} to ${trashPath}`;
+      const text = `Successfully moved ${args.path} to ${destination}`;
       return {
         content: [{ type: "text" as const, text }],
         structuredContent: { content: text },

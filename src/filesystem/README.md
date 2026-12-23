@@ -9,7 +9,7 @@ Published on npm as [`@modelcontextprotocol/server-filesystem`](https://www.npmj
 - Read/write files
 - Create/list directories
 - Move/rename files/directories
-- Move files/directories to a workspace-local trash, or delete them permanently
+- Move files and directories to recoverable workspace-local trash (`trash_path`, fork only)
 - Delete files and empty directories, after the user confirms
 - Search files
 - Get file metadata
@@ -57,7 +57,7 @@ mcp-server-filesystem --read-only-dir /path/to/reference /path/to/workspace
 ```
 
 - A read-only directory is an allowed directory too, so it need not also be listed on its own.
-- Every write tool (`write_file`, `append_file`, `edit_file`, `create_directory`, `delete_path`, `move_file`, `copy_file`, `delete_file` and `delete_directory`) stays listed, since the other directories are writable, but refuses a target inside a read-only directory with an error such as `Access denied - read-only directory: /path/to/reference/notes.md is in /path/to/reference, which the server was started with --read-only-dir`. `move_file` is refused when either its source or its destination is inside one or contains one, so a protected directory cannot be carried away by moving its parent; `copy_file` may copy out of one, never into it. `edit_file` is refused there even with `dryRun`.
+- Every write tool (`write_file`, `append_file`, `edit_file`, `create_directory`, `trash_path`, `move_file`, `copy_file`, `delete_file` and `delete_directory`) stays listed, since the other directories are writable, but refuses a target inside a read-only directory with an error such as `Access denied - read-only directory: /path/to/reference/notes.md is in /path/to/reference, which the server was started with --read-only-dir`. `move_file` is refused when either its source or its destination is inside one or contains one, so a protected directory cannot be carried away by moving its parent; `copy_file` may copy out of one, never into it. `edit_file` is refused there even with `dryRun`.
 - The check runs on a path's resolved location, so a symlink in a writable directory cannot route a write into a read-only one, and it follows the directory itself, not only its path. A read-only directory must therefore exist when the server starts: one that cannot be resolved (missing, not a directory, or a dangling symlink) stops the server from starting, rather than leaving a path it could not pin down writable.
 - It also holds when a read-only directory is renamed into the place of a directory the server has already checked, between the check and the write: every write tool compares the directory it is about to write in, and each directory above it, with the read-only directories by identity, and refuses a match with the same error before writing anything. On Windows, where the server cannot anchor a write to the directory it checked (see the Windows limit under How It Works), this narrows the window rather than closing it.
 - The server keeps each read-only directory open while it runs, so the volume it is on cannot be unmounted until the server stops.
@@ -281,17 +281,17 @@ Files inside the allowed directories are also [resources](https://modelcontextpr
   - Creates parent directories if needed
   - Succeeds silently if directory exists
 
-- **delete_path**
-  - Move a regular file or directory to `.mcp-trash` in its containing allowed directory by default
+- **trash_path** (fork only)
+  - Prefer this for ordinary removal. It moves a regular file or directory to `.mcp-trash` without permanently deleting it. This is a workspace folder, not the OS recycle bin, and moving items here does not free disk space.
   - Inputs:
-    - `path` (string): The file or directory to move or delete
+    - `path` (string): The file or directory to move to trash
     - `recursive` (boolean, optional): Must be `true` for a non-empty directory and all its contents; defaults to `false`
-    - `permanent` (boolean, optional): Permanently delete instead of moving to trash; defaults to `false`
   - The trash entry keeps the target's path relative to its workspace: deleting `<workspace>/src/a.txt` moves it to `<workspace>/.mcp-trash/src/a.txt`
   - With multiple or nested allowed directories, the most specific directory containing the target is its workspace
   - Existing trash entries are never overwritten: a collision produces a uniquely suffixed name, and the result reports the actual trash path
-  - By default, accepts files and empty directories only; `recursive: true` is required for a non-empty directory in either mode
-  - Refuses to delete an allowed root directory itself. The trash directory and entries already inside it cannot be moved into trash again; use `permanent: true` to delete them
+  - To restore, call `move_file` with the reported trash path as `source` and the original path as `destination`. The destination must be free.
+  - Refuses symbolic links at the requested entry, allowed roots, directories containing them, and entries already in workspace trash.
+  - Migration: replace `delete_path` with `trash_path` and omit `permanent` (even `false` is rejected). For explicit permanent deletion only, use `delete_file` or `delete_directory` with [confirmation](#confirming-deletions). There is no recursive permanent delete.
   - Uses the same allowed-directory and read-only-directory checks as the other write tools, for both the source and the trash destination
 
 - **list_directory**
@@ -494,7 +494,7 @@ The mapping for filesystem tools is:
 | `get_file_info`             | `true`       | `true`         | `false`         | Pure read                                          |
 | `list_allowed_directories`  | `true`       | `true`         | `false`         | Pure read                                          |
 | `create_directory`          | `false`      | `true`         | `false`         | Re‑creating the same dir is a no‑op                |
-| `delete_path`               | `false`      | `false`        | `true`          | Moves to workspace trash, or permanently deletes   |
+| `trash_path`                | `false`      | `false`        | `true`          | Moves to workspace trash; restore with `move_file` |
 | `write_file`                | `false`      | `true`         | `true`          | Overwrites existing files                          |
 | `append_file`               | `false`      | `false`        | `false`         | Adds to a file; repeating it appends again         |
 | `edit_file`                 | `false`      | `false`        | `true`          | Re‑applying edits can fail or double‑apply         |

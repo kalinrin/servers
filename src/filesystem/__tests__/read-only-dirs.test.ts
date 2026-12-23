@@ -37,9 +37,9 @@ const WRITE_TOOLS = [
   "create_directory",
   "delete_directory",
   "delete_file",
-  "delete_path",
   "edit_file",
   "move_file",
+  "trash_path",
   "write_file",
 ];
 
@@ -175,21 +175,21 @@ describe.each([
     await expect(fs.access(path.join(protectedDir, "sub"))).rejects.toThrow();
   });
 
-  it("refuses delete_path in the read-only directory", async () => {
+  it("refuses trash_path in the read-only directory", async () => {
     const client = await connect(mode);
-    await expectRefused(client, "delete_path", {
+    await expectRefused(client, "trash_path", {
       path: keep(),
       recursive: true,
     });
     expect(await keepContent()).toBe("original\n");
   });
 
-  it("refuses delete_path when the workspace trash is read-only", async () => {
+  it("refuses trash_path when the workspace trash is read-only", async () => {
     const trash = path.join(writable, ".mcp-trash");
     await fs.mkdir(trash);
     const client = await connect(mode, [writable], [trash]);
 
-    const result = await call(client, "delete_path", {
+    const result = await call(client, "trash_path", {
       path: path.join(writable, "scratch.txt"),
     });
 
@@ -201,12 +201,12 @@ describe.each([
     );
   });
 
-  it("refuses delete_path for a directory containing a read-only one", async () => {
+  it("refuses trash_path for a directory containing a read-only one", async () => {
     const vault = path.join(writable, "bundle", "vault");
     await fs.mkdir(vault, { recursive: true });
     const client = await connect(mode, [writable], [vault]);
 
-    const result = await call(client, "delete_path", {
+    const result = await call(client, "trash_path", {
       path: path.join(writable, "bundle"),
       recursive: true,
     });

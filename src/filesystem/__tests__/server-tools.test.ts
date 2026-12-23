@@ -34,7 +34,7 @@ const TOOL_NAMES = [
   "append_file",
   "edit_file",
   "create_directory",
-  "delete_path",
+  "trash_path",
   "list_directory",
   "list_directory_with_sizes",
   "directory_tree",
@@ -147,8 +147,8 @@ describe("server identity and tool list", () => {
         destructiveHint: false,
         openWorldHint: false,
       },
-      delete_path: {
-        title: "Delete File or Directory",
+      trash_path: {
+        title: "Move File or Directory to Trash",
         readOnlyHint: false,
         idempotentHint: false,
         destructiveHint: true,
