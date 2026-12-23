@@ -40,13 +40,6 @@ export async function trashPath(
       `Expected an existing regular file or directory: ${source}`,
     );
   }
-  if (entry.isDirectory() && !args.recursive) {
-    if ((await listValidatedDirectory(source, false)).length > 0) {
-      throw new Error(
-        `Directory is not empty: ${source}. Set recursive to true to move it and all its contents to trash`,
-      );
-    }
-  }
 
   // Prefer the innermost workspace, without reordering the server's live roots.
   const workspace = allowedDirectories
@@ -57,6 +50,15 @@ export async function trashPath(
   const trashRoot = path.join(workspace, ".mcp-trash");
   if (isPathWithinAllowedDirectories(source, [trashRoot])) {
     throw new Error(`Already in workspace trash: ${source}`);
+  }
+
+  // Only suggest recursive mode for directories that can actually be trashed.
+  if (entry.isDirectory() && !args.recursive) {
+    if ((await listValidatedDirectory(source, false)).length > 0) {
+      throw new Error(
+        `Directory is not empty: ${source}. Set recursive to true to move it and all its contents to trash`,
+      );
+    }
   }
 
   // Validate the parent, not the leaf. A link at the leaf counts as a name

@@ -288,7 +288,8 @@ Files inside the allowed directories are also [resources](https://modelcontextpr
     - `recursive` (boolean, optional): Must be `true` for a non-empty directory and all its contents; defaults to `false`
   - The trash entry keeps the target's path relative to its workspace: deleting `<workspace>/src/a.txt` moves it to `<workspace>/.mcp-trash/src/a.txt`
   - With multiple or nested allowed directories, the most specific directory containing the target is its workspace
-  - Existing trash entries are never overwritten: a collision produces a uniquely suffixed name, and the result reports the actual trash path
+  - `trash_path` never overwrites existing trash entries: a collision produces a uniquely suffixed name, and the result reports the actual trash path.
+  - This no-overwrite guarantee applies only to `trash_path`. `.mcp-trash` is an ordinary directory, not a read-only archive. Other tools can read, edit, move or permanently delete its contents, subject to their usual permissions and confirmation requirements.
   - To restore, call `move_file` with the reported trash path as `source` and the original path as `destination`. The destination must be free.
   - Refuses symbolic links at the requested entry, allowed roots, directories containing them, and entries already in workspace trash.
   - Migration: replace `delete_path` with `trash_path` and omit `permanent` (even `false` is rejected). For explicit permanent deletion only, use `delete_file` or `delete_directory` with [confirmation](#confirming-deletions). There is no recursive permanent delete.

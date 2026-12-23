@@ -303,15 +303,19 @@ describe("trash_path", () => {
 
   it("refuses to move the trash directory or its contents into trash again", async () => {
     const trash = path.join(dir, ".mcp-trash");
-    const target = path.join(trash, "already-trashed.txt");
-    await fs.mkdir(trash);
+    const nested = path.join(trash, "nested");
+    const target = path.join(nested, "already-trashed.txt");
+    await fs.mkdir(nested, { recursive: true });
     await fs.writeFile(target, "already in trash");
 
-    for (const source of [target, trash]) {
-      const result = await call(client, "trash_path", {
-        path: source,
-        recursive: true,
-      });
+    for (const args of [
+      { path: trash },
+      { path: trash, recursive: false },
+      { path: trash, recursive: true },
+      { path: nested, recursive: false },
+      { path: target, recursive: true },
+    ]) {
+      const result = await call(client, "trash_path", args);
       expect(result.isError).toBe(true);
       expect(textOf(result)).toContain("Already in workspace trash");
       expect(await fs.readFile(target, "utf8")).toBe("already in trash");
