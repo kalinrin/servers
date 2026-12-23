@@ -35,6 +35,8 @@ const WRITE_TOOLS = [
   "append_file",
   "copy_file",
   "create_directory",
+  "delete_directory",
+  "delete_file",
   "delete_path",
   "edit_file",
   "move_file",
@@ -538,6 +540,7 @@ describe("parseArgs with --read-only-dir", () => {
       readOnly: false,
       confineRoots: false,
       readOnlyDirectories: ["/b", "/c"],
+      allowUnconfirmedDelete: false,
       transport: "stdio",
     });
   });
@@ -554,6 +557,7 @@ describe("parseArgs with --read-only-dir", () => {
       readOnly: false,
       confineRoots: false,
       readOnlyDirectories: [],
+      allowUnconfirmedDelete: false,
       transport: "stdio",
     });
   });
